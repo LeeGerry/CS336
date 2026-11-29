@@ -194,8 +194,10 @@ flowchart LR
 | 读三个权重矩阵 | 3 × 2DF | |
 | U = X·W_up，写 U | 2BTF | 2BTDF |
 | G = X·W_gate，写 G | 2BTF | 2BTDF |
-| Y = (GeLU(G)·U)·W_down，写 Y | 2BTD | 2BTDF |
+| Y = (act(G)·U)·W_down，写 Y | 2BTD | 2BTDF |
 | **合计** | 4BTD + 4BTF + 6DF | **6BTDF** |
+
+表中 act 是门控用的激活函数：讲义写的是 GeLU，SwiGLU 用的是 Swish（SiLU，见第 3 章）。它是逐元素运算，不影响这里的记账。
 
 假设 $B\cdot T$ 远小于 D 和 F，分母由 $6DF$ 主导：
 
@@ -344,7 +346,7 @@ GQA 把 KV cache 缩小 **N/K 倍**。因为推理受带宽限制，**少搬内�
 两个观察：
 
 1. 同样 B=64，GQA **同时改善了延迟和吞吐**。所以延迟和吞吐并不总是对立的：**减少内存就能两者兼得**，真正制造矛盾的是 batch 大小（[▶ 49:49](https://www.youtube.com/watch?v=EfM546A79aM&t=2989s)）。
-2. 原来 B=256 放不下，现在放得下了，吞吐几乎再翻一倍。各种参数往往要**联合调整**：先缩小 KV cache，再用省下的显存加大 batch。
+2. 原来 B=256 放不下，现在放得下了，吞吐又翻了一倍多。各种参数往往要**联合调整**：先缩小 KV cache，再用省下的显存加大 batch。
 
 最后必须检查精度。GQA 论文说精度基本没掉；但后来 DeepSeek 的论文表明 GQA 确实会有损失（[▶ 50:50](https://www.youtube.com/watch?v=EfM546A79aM&t=3050s)）。对这类“不是纯数学”的评测结论，要保持一点怀疑。
 
@@ -437,6 +439,8 @@ x_approx = (x_quant - zero_point) * scale # 反量化：5.2，有误差
 - 其余权重量化到很低精度（如 int3）。
 
 讲义给出的效果：fp16 → int3，内存降为约 1/4，速度提升约 3.2 倍。
+
+补充一点：“保留少量 fp16 权重”是 AWQ 论文的出发点观察，也是讲义的讲法。但混合精度对硬件不友好，论文最终的做法是**按通道缩放权重**：把关键通道的权重放大（对应的激活缩小）后再量化，让它们的相对量化误差变小，所有权重仍然是同一种低精度。
 
 ---
 
@@ -621,7 +625,7 @@ vLLM 的其他优化：把“按块读取”和注意力计算融合成一个 ke
 1. **KV cache 手算**：Llama 3 8B（L=32，K=8 个 KV 头，H=128），bf16。每个 token 的 KV cache 多大？一条 8192 token 的序列呢？如果 K 改成 32（即 MHA）呢？
 
    ::: details 答案
-   每 token：$2\times8\times128\times32\times2 = 131072$ 字节 = 128 KB；8192 token：1 GB。MHA（K=32）是 4 倍：每 token 512 KB，8192 token 4 GB。可用本章演示的计算器验证。
+   每 token：$2\times8\times128\times32\times2 = 131072$ 字节，约 131 KB（按 1024 进位是 128 KiB）；8192 token：约 1.07 GB（即 1 GiB）。MHA（K=32）是 4 倍：每 token 约 524 KB，8192 token 约 4.3 GB。可用本章演示的计算器验证（计算器和正文一样按 1000 进位，显示 131 KB、1.1 GB、524 KB、4.3 GB）。
    :::
 
 2. **算术强度**：用本章 10.4 节的公式，计算 decode 阶段 MLP 在 B = 32 和 B = 512 时的近似强度，判断在 H100 上分别受什么限制。为什么注意力在 decode 阶段无论 B 多大都受带宽限制？

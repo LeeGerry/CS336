@@ -156,7 +156,7 @@ td{padding:3px 4px;border-bottom:1px solid var(--line)} td:last-child{text-align
       var by=2*P + B*S*kvt;                           // 读一遍参数 + 写入 KV cache
       var tc=fl/g.fl, tm=by/g.bw, t=Math.max(tc,tm);
       html="<b>Prefill</b>：提示词的 "+S+" 个 token <b>一次性并行</b>送进 Transformer（和训练时一样是大矩阵乘法），每层算出所有位置的 K、V 写进 cache（橙色），同时得到第一个输出 token 的分布。"+
-        "参数读一遍就被 B×S = "+(B*S).toLocaleString()+" 个 token 复用，算术强度高 → <b>受算力限制</b>。这一步的耗时基本就是 <b>首 token 延迟 TTFT</b>。";
+        "参数读一遍就被 B×S = "+(B*S).toLocaleString()+" 个 token 复用，"+(tc>tm?"算术强度高 → <b>受算力限制</b>。":"但此刻 B×S 太小，算术强度还没超过硬件的强度 → 这一步仍<b>受带宽限制</b>；把 B 或 S 调大，就会变成受算力限制。")+"这一步的耗时基本就是 <b>首 token 延迟 TTFT</b>。";
       $("phase").innerHTML="<span class='tag' style='background:var(--accent)'>Prefill</span>";
       stats=st("本步 FLOPs",fmtN(fl))+st("本步搬运字节",fmtB(by))+st("算术强度 FLOPs/字节",(fl/by).toFixed(0)+"（H100 ≈ 295）")+st("瓶颈 / 耗时",(tc>tm?"算力":"带宽")+" · "+fmtT(t));
     } else {
