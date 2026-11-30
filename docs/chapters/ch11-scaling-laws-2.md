@@ -33,8 +33,8 @@ flowchart TD
   P["敏感超参数：学习率、批大小<br/>会随规模漂移"] --> A["路线一：拟合它（DeepSeek）<br/>小规模网格搜索 → 幂律外推"]
   P --> B["路线二：消灭它（MiniCPM）<br/>μP 重参数化 → 最优 LR 不随宽度变"]
   C["Chinchilla 扫描太贵"] --> D["WSD 学习率<br/>主干复用 + 分叉衰减"]
-  A --> E["11.4 学习率/批大小的缩放规律"]
-  A --> F["11.5 优化器与规模、Muon"]
+  A --> E["11.5.1–11.5.2 学习率/批大小的缩放规律"]
+  A --> F["11.5.3–11.5.4 优化器与规模、Muon"]
   B --> G["11.6 μP 推导与实证"]
 ```
 
@@ -84,7 +84,9 @@ MiniCPM 的整体策略是：**用 μP 初始化、固定宽深比、整体放�
 ::: tip 手算：扫描 1×、2×、4×、8× 四个训练长度要多少算力？
 设最短训练为 1 单位，衰减段占 15%。
 - **余弦**：每个长度从头训，共 $1 + 2 + 4 + 8 = 15$ 单位。
-- **WSD**：主干只训一次，到最长那次的衰减起点：$0.85 \times 8 = 6.8$；四个分叉的衰减段共 $0.15 \times (1+2+4+8) = 2.25$；合计约 **9.05** 单位，节省约 40%。长度个数越多，省得越多。
+- **WSD**：主干只训一次，到最长那次的衰减起点：$0.85 \times 8 = 6.8$；四个分叉的衰减段共 $0.15 \times (1+2+4+8) = 2.25$；合计约 **9.05** 单位，节省约 40%。
+
+注意这里的长度是**翻倍**取的，总成本本来就被最长那次主导，所以再多加几个长度，节省比例也只会趋近 $(1-f)/2$（$f=0.15$ 时约 42.5%）。如果长度是**等间隔**取的（1、2、3、…、$n$），余弦的总成本是 $n(n+1)/2$，随 $n$ 平方增长，而 WSD 只需 $(1-f)\,n + f\,n(n+1)/2$——"平方级降到接近线性"说的是这种情况，长度个数越多省得越多。
 :::
 
 ::: tip 移动端类比
@@ -130,7 +132,7 @@ $$
 - $\eta_{\text{opt}} = 0.3118 \times 10^{-0.125 \times 23.9} = 0.3118 \times 10^{-2.99} \approx 3.2\times10^{-4}$。
 - $B_{\text{opt}} = 0.292 \times 10^{0.3271 \times 23.9} = 0.292 \times 10^{7.82} \approx 1.9\times10^{7}$ token，约 2000 万 token 一批。
 
-这和论文图中 67B 模型所标的数值（学习率约 3.2e-4，批约 19.7M token）基本一致。（这里用 6ND 粗估 FLOPs，与论文的非嵌入 FLOPs 定义略有出入。）
+这和论文超参数表里 67B 模型实际使用的值基本一致：学习率 3.2e-4，批大小 4608（按每条序列 4096 token 折算，约 18.9M token）。（这里用 6ND 粗估 FLOPs，与论文的非嵌入 FLOPs 定义略有出入。）
 :::
 
 讲者的评价是：批大小的拟合看起来确实像一条直线；学习率那条……"不是我这辈子见过最好的线性拟合" [▶ 18:13](https://www.youtube.com/watch?v=vTfEyOyzV9E&t=1093s)。但模型确实训出来了，效果也不错，所以大概没问题。这正是网格搜索路线的缺点：网格位置不对就会有量化误差，拟合出来的线可能有些随意 [▶ 19:14](https://www.youtube.com/watch?v=vTfEyOyzV9E&t=1154s)。
@@ -152,7 +154,7 @@ DeepSeek 同样用了 WSD 式调度——一个小变化是**两段阶梯式衰�
 | **Qwen 2.5 / Qwen 3** | 对批大小、学习率做缩放实验并拟合，用于预测最优超参数，且推广到 MoE；Qwen 3 直接沿用 Qwen 2.5 的做法（细节很少） |
 | **Kimi K2** | MoE **稀疏度缩放定律**：固定激活专家数（固定每 token 算力），增加总专家数；稀疏度越高，同 FLOPs 下验证损失越低。最终选稀疏度 48（384 个专家中激活 8 个），因为再往上收益递减且基础设施更复杂 |
 | **Hunyuan-Large** | IsoFLOP 风格的 MoE 缩放，固定稀疏度，得到每个**激活参数**约 96 个数据 token 的最优比例 |
-| **Llama 3** | IsoFLOP 缩放，得到约 39:1 的 token/参数比；更有意思的是"算力 → 基准任务的对数概率 → 下游准确率"的两段式映射，后一段近似 sigmoid |
+| **Llama 3** | IsoFLOP 缩放，外推建议用 402B 参数配 16.55T token（约 41:1）；实际发布的旗舰 405B 训练了 15.6T token（约 39:1）。更有意思的是"算力 → 基准任务的对数概率 → 下游准确率"的两段式映射，后一段近似 sigmoid |
 | **MiniMax-01** | **架构缩放**：比较线性注意力（Lightning Attention）、softmax 注意力和混合架构的缩放曲线，结论是三者差不多、所需模型大小也相近，以此论证采用混合架构 |
 
 几点评论：
@@ -167,7 +169,7 @@ DeepSeek 同样用了 WSD 式调度——一个小变化是**两段阶梯式衰�
 |---|---|---|
 | 其他 Transformer 超参数 | 假设与规模无关 | 用 μP 使其与规模无关 |
 | 学习率/批大小 | 小规模缩放分析，拟合最优值的幂律 | 学习率被 μP 固定；批大小拟合 |
-| 模型/数据权衡 | IsoFLOP（方法 2） | 曲线拟合（方法 3） |
+| 模型/数据权衡 | IsoFLOP（方法 2） | 下包络 + 联合曲线拟合（方法 1、3） |
 | 让 Chinchilla 扫描变便宜 | 分段线性（WSD 式）调度 | 分段线性（WSD）调度 |
 
 ::: details 课堂问答：后训练会改变这些结论吗？
@@ -182,13 +184,13 @@ DeepSeek 同样用了 WSD 式调度——一个小变化是**两段阶梯式衰�
 
 | 名称 | 学习率 | 批大小 |
 |---|---|---|
-| OpenAI（Kaplan） | 随参数量 $N$ 变化 | $2\times10^{18} \cdot L^{-4.76}$（随**损失**变化，即临界批大小） |
+| OpenAI（Kaplan） | 随参数量 $N$ 变化 | $2\times10^{8} \cdot L^{-4.76}$（随**损失**变化，即临界批大小） |
 | DeepSeek | $0.3188\, C^{-0.125}$（随**算力**） | $0.2920\, C^{0.3271}$（随**算力**） |
 | MiniCPM | （μP 固定） | 随损失变化 |
 | Porian 等 | $3.7\, N^{-0.36}$ | $0.7576\, N^{0.703}$ |
 | StepFun（Step Law） | $1.79\, N^{-0.713} D^{0.307}$ | $0.58\, D^{0.571}$（只依赖**数据量**） |
 
-（表中 DeepSeek 学习率系数与 DeepSeek 原文的 0.3118 略有不同，以原文为准。）
+（StepFun 原表有两处与出处不符：DeepSeek 学习率系数印作 0.3188，DeepSeek 原文是 0.3118；OpenAI 批大小系数印作 $2\times10^{18}$，Kaplan 原文是 $B_* \approx 2\times10^{8}$ token，上表已按 Kaplan 原文改正。均以原文为准。）
 
 讲者想强调的是：**大家连公式的自变量都没达成一致** [▶ 32:31](https://www.youtube.com/watch?v=vTfEyOyzV9E&t=1951s)——有人用最终损失，有人用算力，有人用参数量和数据量。所以别把最后一行当成真理，但从实验现象中能学到很多。
 
@@ -205,7 +207,7 @@ $N = 10^9$，$D = 10^{11}$：
 - $\eta = 1.79 \times 10^{-0.713 \times 9} \times 10^{0.307 \times 11} = 1.79 \times 10^{-6.42} \times 10^{3.38} \approx 1.79 \times 10^{-3.04} \approx 1.6\times10^{-3}$。
 - $B = 0.58 \times 10^{0.571 \times 11} = 0.58 \times 10^{6.28} \approx 1.1\times10^{6}$ token。
 
-讲者口头概括为"批大小大约是数据量的平方根乘个常数"（指数 0.571 接近 0.5）。学习率 1.6e-3 也正落在大家凭经验认为"合理"的 1e-3 ~ 1e-4 区间。
+讲者口头概括为"批大小大约是数据量的平方根乘个常数"（指数 0.571 接近 0.5）。学习率 1.6e-3 也和大家凭经验常用的 1e-3 量级相符。
 :::
 
 **观察 3：规律有一定稳健性，但依赖数据。** [▶ 36:34](https://www.youtube.com/watch?v=vTfEyOyzV9E&t=2194s) 用稠密模型拟合的规律，在控制激活参数后基本能迁移到 MoE；但换训练数据时，最优学习率和批大小会有所移动——这些具体数字**依赖于你的数据**。
@@ -378,17 +380,17 @@ $$
 
 - 第三项是更高阶的小量，量级不超过前一项。
 
-**第三步：再加一个假设，解出学习率** [▶ 68:52](https://www.youtube.com/watch?v=vTfEyOyzV9E&t=4132s)。假设每一步损失的变化 $\Delta\ell = \Theta(1)$（模型每步都在取得与规模无关的实质进展——讲者坦言这是他觉得最难接受的假设）。由一阶泰勒展开：
+**第三步：再加一个假设，解出学习率** [▶ 68:52](https://www.youtube.com/watch?v=vTfEyOyzV9E&t=4132s)。假设每一步损失的变化量 $|\Delta\ell| = \Theta(1)$（模型每步都在取得与规模无关的实质进展——讲者坦言这是他觉得最难接受的假设）。由一阶泰勒展开：
 
 $$
-\Delta\ell \approx \langle \Delta W_l, \nabla_{W_l}\ell\rangle = \|\Delta W_l\|_F\,\|\nabla_{W_l}\ell\|_F = \|\Delta W_l\|_*\,\|\nabla_{W_l}\ell\|_*
+|\Delta\ell| \approx \left|\langle \Delta W_l, \nabla_{W_l}\ell\rangle\right| = \|\Delta W_l\|_F\,\|\nabla_{W_l}\ell\|_F = \|\Delta W_l\|_*\,\|\nabla_{W_l}\ell\|_*
 $$
 
 - $\langle\cdot,\cdot\rangle$：矩阵内积（对应元素相乘再求和）。
-- 第一个等号：SGD 中 $\Delta W_l = -\eta\nabla_{W_l}\ell$，两者方向一致，内积等于范数之积。
+- 第一个等号：SGD 中 $\Delta W_l = -\eta\nabla_{W_l}\ell$，两者方向正好相反，内积为负（损失下降），其绝对值等于范数之积。
 - 第二个等号：秩一矩阵的 Frobenius 范数等于谱范数。
 
-把 $\Delta\ell = \Theta(1)$、$\|\Delta W_l\|_* = \Theta(\sqrt{n_l/n_{l-1}})$ 代入，得到 $\|\nabla_{W_l}\ell\|_* = \Theta(\sqrt{n_{l-1}/n_l})$。最后由 $\Delta W_l = -\eta_l\nabla_{W_l}\ell$：
+把 $|\Delta\ell| = \Theta(1)$、$\|\Delta W_l\|_* = \Theta(\sqrt{n_l/n_{l-1}})$ 代入，得到 $\|\nabla_{W_l}\ell\|_* = \Theta(\sqrt{n_{l-1}/n_l})$。最后由 $\Delta W_l = -\eta_l\nabla_{W_l}\ell$：
 
 $$
 \eta_l = \frac{\|\Delta W_l\|_*}{\|\nabla_{W_l}\ell\|_*} = \Theta\!\left(\frac{n_l}{n_{l-1}}\right)
@@ -515,7 +517,7 @@ $$
 - Tencent Hunyuan Team, 2024. *Hunyuan-Large: An Open-Source MoE Model with 52 Billion Activated Parameters by Tencent*. [arXiv:2411.02265](https://arxiv.org/abs/2411.02265)
 - Llama Team, Meta, 2024. *The Llama 3 Herd of Models*. [arXiv:2407.21783](https://arxiv.org/abs/2407.21783)
 - MiniMax, 2025. *MiniMax-01: Scaling Foundation Models with Lightning Attention*. [arXiv:2501.08313](https://arxiv.org/abs/2501.08313)
-- StepFun（Li et al.）, 2025. *Predictable Scale: Part I — Optimal Hyperparameter Scaling Law in Large Language Model Pretraining*（Step Law）。
+- StepFun（Li et al.）, 2025. *Predictable Scale: Part I — Optimal Hyperparameter Scaling Law in Large Language Model Pretraining*（Step Law）. [arXiv:2503.04715](https://arxiv.org/abs/2503.04715)
 - Wen et al., 2025. *Fantastic Pretraining Optimizers and Where to Find Them*。
 - Will Held. Delphi / Marin 缩放实验博客：[oa.williamheld.com/blog/delphi](https://oa.williamheld.com/blog/delphi/)
 - Keller Jordan. *Muon: An optimizer for hidden layers in neural networks*. [博客](https://kellerjordan.github.io/posts/muon/)
