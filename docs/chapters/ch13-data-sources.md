@@ -414,7 +414,7 @@ Google 的 T5 论文更出名的是“把所有 NLP 任务统一成文本到文�
 C4 还做了一个“类 WebText”版本：用 Reddit karma ≥ 3 的外链去筛 Common Crawl，用了 12 个 dump 也只得到 17 GB——而 WebText 有 40 GB。这说明 **Common Crawl 并不完整**，否则应该能凑够 40 GB。这份数据也在 GLUE、SQuAD 等当时的基准上带来了提升。
 
 ::: details 动手算：bytes / token
-C4：806 GB ÷ 1560 亿 token ≈ 806 × 10⁹ ÷ 156 × 10⁹ ≈ **5.2 字节/token**。
+C4：806 GB ÷ 1560 亿 token = (806 × 10⁹ 字节) ÷ (156 × 10⁹ token) ≈ **5.2 字节/token**。
 The Pile（下面会讲）：825 GB ÷ 约 2750 亿 token ≈ **3.0 字节/token**。
 不同数据集、不同分词器下这个比例差异不小，所以比较数据集大小时，GB 和 token 不能随便换算。
 :::
