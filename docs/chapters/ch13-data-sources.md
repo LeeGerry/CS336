@@ -494,7 +494,9 @@ Hugging Face 的 **FineWeb** 起初是 RefinedWeb 的复现，后来做了改进
 
 Dolma 包括自己处理的 Common Crawl、The Stack、C4、来自 Pushshift 项目的 Reddit 数据（2005~2023，提交和评论分开收录；那时数据还能拿到，后来被锁了）、来自 Semantic Scholar 的 4000 万篇学术论文（peS2o）、Project Gutenberg、Wikipedia/Wikibooks 等。
 
-Common Crawl 的处理：fastText 语言识别保留英语；质量过滤仍然用 Gopher 和 C4 规则、**避开模型过滤**；用规则加 Jigsaw 分类器过滤有害内容；用 **Bloom filter** 去重。最终 3T token。
+Common Crawl 的处理：fastText 语言识别保留英语；质量过滤仍然用 Gopher 和 C4 规则、**避开模型过滤**；用规则加 Jigsaw 分类器过滤有害内容；用 **Bloom filter** 去重。
+
+把上面所有来源合在一起，整个 Dolma 约 **3T token**（这是整份数据集的规模，不只是 Common Crawl 那一部分）。
 
 ### DCLM（2024）：模型过滤成为主流
 
